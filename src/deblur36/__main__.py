@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import faulthandler
 
 from .config import load_config, resolve
 
@@ -44,7 +45,7 @@ def cmd_samples(cfg, args):
             ax.imshow(s.sharp if sigma == 0 else s.blurred, cmap="gray", vmin=0, vmax=255)
             ax.set_xticks([]); ax.set_yticks([])
             if i == 0:
-                ax.set_title("sharp" if sigma == 0 else f"Ïƒ = {sigma:g} px", fontsize=9)
+                ax.set_title("sharp" if sigma == 0 else f"σ = {sigma:g} px", fontsize=9)
             if j == 0:
                 ax.set_ylabel(s.text, fontsize=8, rotation=0, ha="right", va="center")
     fig.tight_layout()
@@ -72,7 +73,27 @@ def cmd_eval_sigma(cfg, args):
     print(overall.to_string())
 
 
+def cmd_train_crnn(cfg, args):
+    from .train.crnn import train
+    for s in args.seeds:
+        for v in args.variant:
+            print(train(cfg, v, steps=args.steps, batch_size=args.batch_size, workers=args.workers,
+                        device=args.device, seed_index=s))
+
+
+def cmd_train_all(cfg, args):
+    """Everything the recognition experiments need, in dependency order (used on Kaggle/Colab)."""
+    from .train import crnn, sigma
+    if not args.skip_sigma:
+        print(sigma.train(cfg, steps=args.sigma_steps, workers=args.workers, device=args.device))
+    for s in args.seeds:          # seed 0 of every variant first, so one full set exists early
+        for v in args.variants:
+            print(crnn.train(cfg, v, steps=args.crnn_steps, workers=args.workers, device=args.device,
+                             seed_index=s))
+
+
 def main(argv=None):
+    faulthandler.enable()    # print a Python stack if a native extension crashes
     ap = argparse.ArgumentParser(prog="deblur36")
     ap.add_argument("--config", default=None, help="path to YAML config (default configs/mvp.yaml)")
     sub = ap.add_subparsers(dest="stage", required=True)
@@ -90,11 +111,27 @@ def main(argv=None):
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--device", default="auto")
     sub.add_parser("eval-sigma", help="step 3: evaluate the sigma estimator on pilot/val sets")
+    p = sub.add_parser("train-crnn", help="step 4: train CRNN variants (B, S, R)")
+    p.add_argument("--variant", nargs="+", default=["B", "S"], choices=["B", "S", "R"])
+    p.add_argument("--seeds", nargs="+", type=int, default=[0], help="seed indices (0 = config seed)")
+    p.add_argument("--steps", type=int, default=12000)
+    p.add_argument("--batch-size", type=int, default=64)
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--device", default="auto")
+    p = sub.add_parser("train-all", help="sigma estimator, then CRNN variants")
+    p.add_argument("--sigma-steps", type=int, default=6000)
+    p.add_argument("--crnn-steps", type=int, default=12000)
+    p.add_argument("--variants", nargs="+", default=["B", "S", "R"], choices=["B", "S", "R"])
+    p.add_argument("--seeds", nargs="+", type=int, default=[0], help="seed indices (0 = config seed)")
+    p.add_argument("--skip-sigma", action="store_true", help="reuse runs/sigma_net/model.pt")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--device", default="auto")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
     {"fetch-fonts": cmd_fetch_fonts, "make-eval-sets": cmd_make_eval_sets,
      "samples": cmd_samples, "eval-restoration": cmd_eval_restoration,
-     "train-sigma": cmd_train_sigma, "eval-sigma": cmd_eval_sigma}[args.stage](cfg, args)
+     "train-sigma": cmd_train_sigma, "eval-sigma": cmd_eval_sigma,
+     "train-crnn": cmd_train_crnn, "train-all": cmd_train_all}[args.stage](cfg, args)
 
 
 if __name__ == "__main__":

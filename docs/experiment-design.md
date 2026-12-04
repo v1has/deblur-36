@@ -330,15 +330,15 @@ These are estimates from the measurements above, to be confirmed:
 | Job | Local CPU | Colab / Kaggle GPU |
 |---|---|---|
 | Fonts + frozen eval sets (20 k images) | ≈ 1–2 min | same |
-| σ-net (6 k steps) | ≈ 6–8 min | ≈ 2 min |
-| CRNN, per variant (12 k steps) | ≈ 50 min | ≈ 10–20 min (bound by data generation: 2 CPUs on Colab, 4 on Kaggle) |
+| σ-net (6 k steps) | **19 min measured** (189 ms/step, data-bound; projected 6–8 min) | ≈ 2–5 min |
+| CRNN, per variant (12 k steps) | **≈ 75 min measured pace** (≈ 340–410 ms/step; projected 50 min) | ≈ 10–20 min (bound by data generation: 2 CPUs on Colab, 4 on Kaggle) |
 | CRNN-B + CRNN-S + CRNN-R, 1 seed | ≈ 2.5 h | ≈ 30–60 min |
 | Same, 3 seeds | not planned | ≈ 1.5–3 h |
 | Restoration candidates on all eval sets | ≈ 3 min | — |
 | GLR test on all eval sets (≈ 20 k images, 8 processes) | ≈ 10–25 min (estimate; §4.5) | CPU-bound either way |
 | Tesseract (Test-ID + Test-OOD, 3 input conditions) | ≈ 10–20 min | ≈ same |
 
-- **Peak RAM:** < 4 GB.
+- **Peak RAM:** < 4 GB per process, but on Windows each DataLoader worker is a spawned process that imports torch and commits ≈ 1 GB, so a 4-worker run needs ≈ 5 GB of free *commit* memory. On the development laptop this was not available alongside normal desktop use (CRNN-B crashed at step ≈ 4,300), which is why the CRNN runs moved to Kaggle.
 - **Disk:** < 1 GB (fonts ≈ 5 MB, frozen sets ≈ 165 MB, checkpoints ≈ 15 MB).
 - **Plan:** run everything locally with one seed. Use Kaggle or Colab for the 3-seed CRNN runs if time allows.
 
@@ -366,10 +366,10 @@ These are estimates from the measurements above, to be confirmed:
   - DataLoader workers are seeded from `(seed, worker_id)`.
 - **Platform notebook.** `notebooks/run_colab_kaggle.ipynb` does the following:
   1. detects the platform;
-  2. clones a tagged release;
+  2. clones the repository at a given branch, tag or commit (the commit is recorded in every manifest);
   3. installs the package;
   4. runs `apt-get install tesseract-ocr` if needed;
-  5. downloads the canonical eval sets from the GitHub Release;
+  5. regenerates the pilot and validation sets and checks their SHA-256 against the canonical sets (a bit-identical match is the cross-platform reproducibility check; test sets are never generated there);
   6. runs the stages and writes outputs to `/kaggle/working` or Google Drive.
 - **Tests.** `pytest` covers:
   - deterministic rendering per seed;
@@ -412,3 +412,5 @@ Each step ends in a tested, committed and reportable state, so the project can s
 | Date | Change | Reason |
 |---|---|---|
 | 2026-12-04 | v1.0 created | — |
+| 2026-12-04 | §8 measured σ-net and CRNN step times; CRNN training moved to Kaggle (3 seeds) | Local runs were 3× slower than projected and ran out of commit memory |
+| 2026-12-04 | §9 notebook regenerates eval sets and verifies checksums instead of downloading them | No release exists yet; regeneration doubles as a reproducibility test |

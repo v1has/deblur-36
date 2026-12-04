@@ -3,6 +3,7 @@
 Batch k always contains samples with indices [k*B, (k+1)*B), each drawn from its own seeded
 generator. Worker w produces batches w, w+W, w+2W, ..., and the DataLoader returns them in
 round-robin order, so the batch sequence is identical for any number of workers.
+`start` skips the first batches, so a resumed run sees exactly the batches it would have seen.
 """
 
 from __future__ import annotations
@@ -17,15 +18,17 @@ from .synth import Synthesizer
 class SyntheticBatches(IterableDataset):
     def __init__(self, cfg: dict, stream: str, batch_size: int, num_batches: int,
                  fonts: str = "train", strings: str = "train",
-                 sigma_range=None, noise_range=None, blur: str = "gaussian"):
+                 sigma_range=None, noise_range=None, blur: str = "gaussian", start: int = 0,
+                 seed: int | None = None):
         super().__init__()
         self.cfg, self.stream, self.B, self.n = cfg, stream, batch_size, num_batches
-        self.fonts, self.strings, self.blur = fonts, strings, blur
+        self.fonts, self.strings, self.blur, self.start = fonts, strings, blur, start
+        self.seed = cfg["seed"] if seed is None else seed
         self.sigma_range = sigma_range or cfg["degrade"]["train_sigma"]
         self.noise_range = noise_range or cfg["degrade"]["train_noise"]
 
     def make_batch(self, synth: Synthesizer, k: int) -> dict:
-        samples = [synth.generate_indexed(self.cfg["seed"], self.stream, k * self.B + j,
+        samples = [synth.generate_indexed(self.seed, self.stream, k * self.B + j,
                                           self.sigma_range, self.noise_range, self.blur)
                    for j in range(self.B)]
         return {
@@ -40,7 +43,7 @@ class SyntheticBatches(IterableDataset):
         info = get_worker_info()
         wid, nw = (info.id, info.num_workers) if info else (0, 1)
         synth = Synthesizer(self.cfg, self.fonts, self.strings)
-        for k in range(wid, self.n, nw):
+        for k in range(self.start + wid, self.n, nw):
             yield self.make_batch(synth, k)
 
 
