@@ -87,7 +87,7 @@ DeBlur-36's intended contribution is a **controlled, reproducible study**. It co
 ## Quickstart
 
 ```bash
-python -m venv .venv && source .venv/bin/activate      # Windows: .venvScriptsctivate
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 python -m deblur36 fetch-fonts         # pinned OFL fonts, SHA-256 verified
 python -m deblur36 make-eval-sets      # frozen evaluation sets (~100 s, ~95 MB)
