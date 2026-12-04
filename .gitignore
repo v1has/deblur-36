@@ -24,3 +24,8 @@ checkpoints/
 Thumbs.db
 .vscode/
 .idea/
+
+# Credentials (never commit)
+kaggle.json
+*.json.key
+credentials*
