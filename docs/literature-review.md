@@ -176,7 +176,7 @@ We report no number that we did not read in a primary source.
 - **Venue:** IS&T Electronic Imaging, Media Watermarking, Security and Forensics, 2019
 - **Link:** DOI 10.2352/ISSN.2470-1173.2019.5.MWSF-529 · <https://faui1-files.cs.fau.de/public/publications/mmsec/2019-Lorch-LP.pdf>
 - **Method:** a CNN reads plates **directly from degraded inputs**, without restoring them first. Inputs are 10–60 px wide with SNR from −3 to 20 dB. The authors report it beats human observers.
-- **Relevance:** this is the **critical baseline** for DeBlur-36. A recogniser trained on blurred inputs is, in principle, the information-theoretic upper bound for any restore-then-read pipeline (§3.1 of `architecture.md`).
+- **Relevance:** this is the **critical baseline** for DeBlur-36. A recogniser trained on blurred inputs is the strong direct-recognition baseline that any restore-then-read pipeline must be compared against (§2 of `architecture.md`).
 
 ### 2.9 Text-specific deblurring ◐
 

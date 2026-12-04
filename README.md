@@ -4,7 +4,7 @@
 
 DeBlur-36 reads blurred strings over a 36-character alphabet (A–Z, 0–9). Before it reports a character, it asks one question: *does the measurement actually support this reading?* When the blur has destroyed the evidence (is that a `B` or an `8`?), the system **abstains instead of guessing**.
 
-> **Status: Stage 1, research and design.** The literature review, architecture critique and dataset assessment are complete; implementation starts next. This README reports no results yet, and the project will not publish numbers it has not measured.
+> **Status: Stage 3, implementation starting.** The literature review, architecture critique, dataset audit and a pre-registered experiment design are complete. This README reports no results yet, and the project will not publish numbers it has not measured.
 
 ---
 
@@ -44,9 +44,9 @@ Answers will be reported as risk–coverage curves, false-confident-recovery rat
 - OCR on the blurred input;
 - oracle-σ Wiener deconvolution;
 - predicted-σ Wiener deconvolution;
-- a recogniser trained directly on blurred images (the information-theoretic reference).
+- a recogniser trained directly on blurred images (a strong direct-recognition baseline).
 
-Full plan: [`docs/architecture.md`](docs/architecture.md).
+Design rationale: [`docs/architecture.md`](docs/architecture.md). Pre-registered hypotheses, metrics and failure criteria: [`docs/experiment-design.md`](docs/experiment-design.md).
 
 ## Relation to prior work
 
@@ -81,6 +81,7 @@ docs/
   literature-review.md   prior art, with sources and verification status
   architecture.md        critique, hypothesis, MVP design, experiments, risks
   datasets.md            dataset suitability and licensing
+  experiment-design.md   pre-registered hypotheses, models, data generation, compute plan
 ```
 
 Source code, configs and tests will be added as each component is built and tested.

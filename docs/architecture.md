@@ -12,7 +12,7 @@ The rest of the architecture (σ estimation, Wiener restoration, a controller) e
 
 ## 2. What is wrong or unnecessary in the original architecture
 
-1. **Restoration cannot create information.** The data processing inequality says `I(char; f(B)) ≤ I(char; B)` for any deterministic restoration `f`. A recogniser trained on blurred images directly is therefore the information-theoretic reference.
+1. **Restoration cannot create information.** The data processing inequality says `I(char; f(B)) ≤ I(char; B)` for any deterministic restoration `f`. Restoration therefore cannot add information about the characters. A recogniser trained directly on blurred images is a **strong baseline**, not a bound: any trained model is limited by its capacity and data, so either pipeline may win in practice.
    - Wiener-then-OCR can beat it only because off-the-shelf OCR was trained on sharp text (or because of model capacity).
    - So the *honest* value of physics-based restoration is **interpretability and verifiability, not information gain**.
    - The brief's baseline 5 ("CNN recognition without restoration") must be trained **on blurred data**. It is the most important baseline, not a minor one.
@@ -40,7 +40,7 @@ The rest of the architecture (σ estimation, Wiener restoration, a controller) e
    - add sensor noise;
    - quantise to 8 bits.
 
-8. **The 64×128 canvas sets the difficulty.** Seven characters in 128 px gives strokes of 1–2 px, so σ ≈ 2 already removes most character-discriminating frequencies. That is a feature, because it creates real ambiguity. But the σ range needs calibrating so the benchmark spans "easy → impossible" (§6, E1).
+8. **The canvas size sets the difficulty.** *(Superseded: the agreed spec uses 32×128; see [`experiment-design.md`](experiment-design.md) §1.1.)* Seven characters in 128 px gives strokes of 1–2 px, so σ ≈ 2 already removes most character-discriminating frequencies. That is a feature, because it creates real ambiguity. But the σ range needs calibrating so the benchmark spans "easy → impossible" (§6, E1).
 
 9. **Attention.** A 4-layer CNN on 64×128 already has a receptive field that covers a whole character. The O/Q tail is a **local** feature that convolutions capture well. Local attention (NAT-style) goes in only behind an ablation, as a stretch goal.
 
@@ -79,7 +79,7 @@ Not a new algorithm. Rather, **a controlled, reproducible study of measurement-g
    - (i) a recogniser on raw blurred input;
    - (ii) Wiener with the oracle σ, then a recogniser;
    - (iii) Wiener with the predicted σ, then a recogniser;
-   - (iv) a recogniser trained on blurred inputs (the information reference).
+   - (iv) a recogniser trained on blurred inputs (the strong direct-recognition baseline).
 
    It also reports a confusion analysis of which character pairs become indistinguishable at which σ.
 
