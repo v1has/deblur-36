@@ -82,3 +82,13 @@ def test_blur_preserves_mean_and_noise_is_applied():
     assert sharp.dtype == np.uint8 and blurred.dtype == np.uint8
     assert np.std(blurred / 255.0) == pytest.approx(0.02, rel=0.15)
     assert downsample(x, 4).shape == (32, 128)
+
+
+def test_batch_stream_is_independent_of_worker_count(cfg):
+    import torch
+    from deblur36.data.stream import SyntheticBatches, loader
+    ds = SyntheticBatches(cfg, "test/stream", batch_size=4, num_batches=4)
+    a = [b["blurred"] for b in loader(ds, 0)]
+    b = [b["blurred"] for b in loader(ds, 2)]
+    assert len(a) == len(b) == 4
+    assert all(torch.equal(x, y) for x, y in zip(a, b))

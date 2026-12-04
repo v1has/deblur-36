@@ -44,7 +44,7 @@ def cmd_samples(cfg, args):
             ax.imshow(s.sharp if sigma == 0 else s.blurred, cmap="gray", vmin=0, vmax=255)
             ax.set_xticks([]); ax.set_yticks([])
             if i == 0:
-                ax.set_title("sharp" if sigma == 0 else f"σ = {sigma:g} px", fontsize=9)
+                ax.set_title("sharp" if sigma == 0 else f"Ïƒ = {sigma:g} px", fontsize=9)
             if j == 0:
                 ax.set_ylabel(s.text, fontsize=8, rotation=0, ha="right", va="center")
     fig.tight_layout()
@@ -60,6 +60,18 @@ def cmd_eval_restoration(cfg, args):
     print(summary.to_string())
 
 
+def cmd_train_sigma(cfg, args):
+    from .train.sigma import train
+    print(train(cfg, steps=args.steps, batch_size=args.batch_size, workers=args.workers, device=args.device))
+
+
+def cmd_eval_sigma(cfg, args):
+    from .train.sigma import evaluate
+    summary, overall = evaluate(cfg)
+    print(summary.to_string())
+    print(overall.to_string())
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="deblur36")
     ap.add_argument("--config", default=None, help="path to YAML config (default configs/mvp.yaml)")
@@ -72,10 +84,17 @@ def main(argv=None):
     p = sub.add_parser("eval-restoration", help="step 2: oracle-sigma restoration quality per lambda rule")
     p.add_argument("--set", default="pilot")
     p.add_argument("--limit", type=int, default=None)
+    p = sub.add_parser("train-sigma", help="step 3: train the sigma estimator")
+    p.add_argument("--steps", type=int, default=6000)
+    p.add_argument("--batch-size", type=int, default=64)
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--device", default="auto")
+    sub.add_parser("eval-sigma", help="step 3: evaluate the sigma estimator on pilot/val sets")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
     {"fetch-fonts": cmd_fetch_fonts, "make-eval-sets": cmd_make_eval_sets,
-     "samples": cmd_samples, "eval-restoration": cmd_eval_restoration}[args.stage](cfg, args)
+     "samples": cmd_samples, "eval-restoration": cmd_eval_restoration,
+     "train-sigma": cmd_train_sigma, "eval-sigma": cmd_eval_sigma}[args.stage](cfg, args)
 
 
 if __name__ == "__main__":
