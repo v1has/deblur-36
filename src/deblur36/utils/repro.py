@@ -16,6 +16,19 @@ from ..config import REPO_ROOT, config_hash
 _PACKAGES = ["numpy", "scipy", "scikit-image", "scikit-learn", "pillow", "torch", "pandas", "pytesseract"]
 
 
+_TESSERACT_DEFAULTS = ["C:/Program Files/Tesseract-OCR/tesseract.exe",
+                       "C:/Program Files (x86)/Tesseract-OCR/tesseract.exe"]
+
+
+def find_tesseract() -> str | None:
+    """Tesseract binary: $TESSERACT_CMD, then PATH, then the UB-Mannheim Windows install location."""
+    import os
+    for cand in [os.environ.get("TESSERACT_CMD"), shutil.which("tesseract"), *_TESSERACT_DEFAULTS]:
+        if cand and Path(cand).is_file():
+            return cand
+    return None
+
+
 def _git(*args: str) -> str | None:
     try:
         return subprocess.check_output(["git", *args], cwd=REPO_ROOT, text=True,
@@ -32,9 +45,9 @@ def environment() -> dict:
         except metadata.PackageNotFoundError:
             versions[p] = None
     tess = None
-    if shutil.which("tesseract"):
+    if cmd := find_tesseract():
         try:
-            tess = subprocess.check_output(["tesseract", "--version"], text=True,
+            tess = subprocess.check_output([cmd, "--version"], text=True,
                                            stderr=subprocess.STDOUT).splitlines()[0]
         except (OSError, subprocess.CalledProcessError):
             pass

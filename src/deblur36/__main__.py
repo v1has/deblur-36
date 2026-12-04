@@ -92,6 +92,12 @@ def cmd_train_all(cfg, args):
                              seed_index=s))
 
 
+def cmd_e1(cfg, args):
+    from .experiments.recognition import run
+    print(run(cfg, sets=args.sets, tesseract=not args.no_tesseract, limit=args.limit,
+              device=args.device).to_string())
+
+
 def main(argv=None):
     faulthandler.enable()    # print a Python stack if a native extension crashes
     ap = argparse.ArgumentParser(prog="deblur36")
@@ -126,12 +132,18 @@ def main(argv=None):
     p.add_argument("--skip-sigma", action="store_true", help="reuse runs/sigma_net/model.pt")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--device", default="auto")
+    p = sub.add_parser("e1", help="E1: recognition accuracy vs sigma, with and without restoration")
+    p.add_argument("--sets", nargs="+", default=["val_id", "val_ood"],
+                   help="eval sets (test sets only for final reporting)")
+    p.add_argument("--no-tesseract", action="store_true")
+    p.add_argument("--limit", type=int, default=None)
+    p.add_argument("--device", default="cpu")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
     {"fetch-fonts": cmd_fetch_fonts, "make-eval-sets": cmd_make_eval_sets,
      "samples": cmd_samples, "eval-restoration": cmd_eval_restoration,
      "train-sigma": cmd_train_sigma, "eval-sigma": cmd_eval_sigma,
-     "train-crnn": cmd_train_crnn, "train-all": cmd_train_all}[args.stage](cfg, args)
+     "train-crnn": cmd_train_crnn, "train-all": cmd_train_all, "e1": cmd_e1}[args.stage](cfg, args)
 
 
 if __name__ == "__main__":
