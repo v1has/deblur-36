@@ -98,6 +98,22 @@ def cmd_e1(cfg, args):
               device=args.device).to_string())
 
 
+def cmd_fit_estimates(cfg, args):
+    from .experiments.fit_check import estimate
+    print(estimate(cfg, sets=args.sets, k=args.k_staged, out=args.out))
+
+
+def cmd_fit_check(cfg, args):
+    from .experiments.fit_check import run
+    print(run(cfg, sets=args.sets, k_ref=args.k_ref, k_staged=args.k_staged, workers=args.workers,
+              out=args.out, estimates=args.estimates, conds=args.conds, reuse=args.reuse))
+
+
+def cmd_fit_report(cfg, args):
+    from .experiments.fit_report import report
+    print(report(cfg, args.out))
+
+
 def main(argv=None):
     faulthandler.enable()    # print a Python stack if a native extension crashes
     ap = argparse.ArgumentParser(prog="deblur36")
@@ -138,12 +154,28 @@ def main(argv=None):
     p.add_argument("--no-tesseract", action="store_true")
     p.add_argument("--limit", type=int, default=None)
     p.add_argument("--device", default="cpu")
+    p = sub.add_parser("fit-estimates", help="step 5a: sigma-hat / noise-hat for the fit subsets (torch)")
+    p.add_argument("--sets", nargs="+", default=["val_id", "val_ood"])
+    p.add_argument("--k-staged", type=int, default=25)
+    p.add_argument("--out", default=None, help="default results/step5a/estimates.csv")
+    p = sub.add_parser("fit-check", help="step 5a: validate the global fit on validation subsets (no torch)")
+    p.add_argument("--sets", nargs="+", default=["val_id", "val_ood"])
+    p.add_argument("--k-ref", type=int, default=3, help="images per (sigma, noise) cell, grid reference")
+    p.add_argument("--k-staged", type=int, default=25, help="images per cell, staged conditions")
+    p.add_argument("--workers", type=int, default=None, help="default: all CPUs")
+    p.add_argument("--out", default="fit_check")
+    p.add_argument("--estimates", default=None, help="default results/step5a/estimates.csv")
+    p.add_argument("--conds", nargs="+", default=None)
+    p.add_argument("--reuse", default=None, help="rows.csv of an earlier run (compatible rows only)")
+    p = sub.add_parser("fit-report", help="step 5a: summarise a fit-check run")
+    p.add_argument("--out", default="fit_check")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
     {"fetch-fonts": cmd_fetch_fonts, "make-eval-sets": cmd_make_eval_sets,
      "samples": cmd_samples, "eval-restoration": cmd_eval_restoration,
      "train-sigma": cmd_train_sigma, "eval-sigma": cmd_eval_sigma,
-     "train-crnn": cmd_train_crnn, "train-all": cmd_train_all, "e1": cmd_e1}[args.stage](cfg, args)
+     "train-crnn": cmd_train_crnn, "train-all": cmd_train_all, "e1": cmd_e1,
+     "fit-estimates": cmd_fit_estimates, "fit-check": cmd_fit_check, "fit-report": cmd_fit_report}[args.stage](cfg, args)
 
 
 if __name__ == "__main__":

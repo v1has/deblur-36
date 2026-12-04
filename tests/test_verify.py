@@ -1,0 +1,140 @@
+import numpy as np
+import pytest
+from scipy.ndimage import gaussian_filter
+
+from deblur36.data.degrade import downsample
+from deblur36.data.render import RenderParams, render_ink
+from deblur36.data.splits import sample_rng
+from deblur36.data.synth import Synthesizer
+from deblur36.fonts import all_font_specs, font_path
+from deblur36.verify.forward import GlyphCache, blur_down, render_ink_cached
+
+H, W, SS = 32, 128, 4
+
+
+def _assert_identical(p, cache):
+    ref, ref_boxes = render_ink(p, H, W, SS)
+    got, got_boxes = render_ink_cached(p, H, W, SS, cache)
+    assert np.array_equal(ref, got), p
+    assert ref_boxes == got_boxes, p
+
+
+def test_glyph_cache_matches_renderer_on_generator_samples(cfg):
+    cache = GlyphCache()
+    for split in ("train", "val", "test"):
+        synth = Synthesizer(cfg, split, "train")
+        for i in range(150):
+            p, _ = synth.sample_params(sample_rng(cfg["seed"], f"test/glyphcache/{split}", i))
+            _assert_identical(p, cache)
+    assert cache.hits > 0
+
+
+@pytest.mark.parametrize("stroke", [0, 1, 2])
+def test_glyph_cache_matches_renderer_on_edge_cases(cfg, stroke):
+    """Every font; clipping on all four edges; overlap via negative tracking; integer and .5 offsets."""
+    cache = GlyphCache()
+    rng = np.random.default_rng(stroke)
+    texts = ["WMW0", "I1IJ", "QG8B2", "A7Y4W", "MMMMMMM", "1I1"]
+    cases = [  # (x_offset, jitter, tracking, cap)
+        (2.0, 0.0, 0.0, 20.0), (2.5, 0.5, 0.0, 22.0), (-6.0, 0.0, 1.0, 20.0),   # left clip
+        (90.0, 0.0, 2.0, 22.0),                                                  # right clip
+        (3.0, -9.0, 0.5, 22.0), (3.0, 9.0, 0.5, 22.0),                           # top / bottom clip
+        (5.0, 0.0, -3.0, 22.0), (5.0, 1.25, -6.0, 18.0),                         # overlapping glyphs
+    ]
+    for spec in all_font_specs(cfg):
+        path = str(font_path(cfg, spec))
+        for x, j, t, cap in cases:
+            text = texts[int(rng.integers(len(texts)))]
+            x = x + float(rng.uniform(-0.3, 0.3))
+            _assert_identical(RenderParams(text, path, cap, t, x, j, stroke, 0.9, 0.5), cache)
+
+
+@pytest.mark.parametrize("sigma", [0.3, 0.5, 1.0, 2.5, 4.0, 4.5])
+def test_matrix_blur_matches_generator_blur(cfg, sigma):
+    synth = Synthesizer(cfg, "train", "train")
+    p, _ = synth.sample_params(sample_rng(cfg["seed"], "test/blur", int(sigma * 10)))
+    ink, _ = render_ink(p, H, W, SS)
+    ref = downsample(gaussian_filter(ink, sigma * SS, mode="reflect", truncate=4.0), SS)
+    got = blur_down(ink, sigma, SS)
+    assert np.abs(ref - got).max() < 2e-6
+
+
+def _space(cfg, fonts):
+    from deblur36.verify.fit import SearchSpace
+    return SearchSpace.from_config(cfg, fonts)
+
+
+def test_canvas_window_equals_direct_composite(cfg):
+    from deblur36.verify.fit import Fitter, Node
+    from deblur36.verify.forward import composite, glyph_positions
+    paths = [str(font_path(cfg, s)) for s in all_font_specs(cfg)]
+    cache = GlyphCache()
+    for k, path in enumerate(paths):
+        text = ["W0M4", "I1QG8B2", "AZ7"][k % 3]
+        node = Node(path, k % 3, 90 + 3 * k, k % 9)
+        f = Fitter(_space(cfg, [path]), np.zeros((H, W), np.float32), cache)
+        dx_lo, dx_hi, by_lo, by_hi = f._bounds(text, node)
+        xs = glyph_positions(text, path, node.size, node.stroke, node.tracking, 0.0, cache)
+        for dx, by in [(dx_lo, by_lo), (dx_hi, by_hi), ((dx_lo + dx_hi) // 2, (by_lo + by_hi) // 2 + 1)]:
+            direct, _ = composite(text, path, node.size, node.stroke, [x + dx for x in xs], by,
+                                  H * SS, W * SS, cache)
+            assert np.array_equal(f.window(text, node, dx, by), direct)
+
+
+def test_exact_position_scores_match_direct_residual(cfg):
+    from deblur36.verify.fit import Fitter, Node, profile_contrast
+    path = str(font_path(cfg, all_font_specs(cfg)[0]))
+    rng = np.random.default_rng(0)
+    b = rng.uniform(0.4, 0.9, (H, W)).astype(np.float32)
+    f = Fitter(_space(cfg, [path]), b)
+    node = Node(path, 1, 100, 3)
+    dx_lo, dx_hi, by_lo, by_hi = f._bounds("QX7", node)
+    dxs, bys = np.array([dx_lo + 5, dx_hi - 2]), np.array([by_lo + 1, by_hi])
+    R, a, c = f._exact_positions("QX7", node, 1.7, dxs, bys)
+    for i, by in enumerate(bys):
+        for j, dx in enumerate(dxs):
+            m = f.model("QX7", node, 1.7, int(dx), int(by)).astype(np.float64)
+            r = b - (a[i, j] * m + c[i, j])
+            assert abs((r ** 2).sum() - R[i, j]) < 1e-6 * max(1.0, R[i, j])
+            # closed form is the constrained least-squares optimum
+            X = np.stack([m.ravel(), np.ones(m.size)], 1)
+            coef, *_ = np.linalg.lstsq(X, b.ravel().astype(np.float64), rcond=None)
+            if coef[0] < 0:
+                assert abs(coef[0] - a[i, j]) < 1e-6
+
+
+@pytest.mark.parametrize("sigma", [0.5, 2.0, 4.0])
+def test_staged_fit_recovers_noiseless_hypothesis(cfg, sigma):
+    """An observation generated by the hypothesis model itself must be fitted to ~zero residual."""
+    from deblur36.verify.fit import Fitter, Node, fit_staged
+    paths = [str(font_path(cfg, s)) for s in all_font_specs(cfg) if s.split == "train"]
+    sp = _space(cfg, paths)
+    text = "K7RW2"
+    truth = Node(paths[3], 1, sp.sizes(text, paths[3], 1, 5)[1], 5)
+    f0 = Fitter(sp, np.zeros((H, W), np.float32))
+    dx_lo, dx_hi, by_lo, by_hi = f0._bounds(text, truth)
+    m = f0.model(text, truth, sigma, (dx_lo + dx_hi) // 2 + 1, (by_lo + by_hi) // 2 - 1)
+    b = (0.85 - 0.5 * m).astype(np.float32)
+    fit = fit_staged(Fitter(sp, b), text, sigma)
+    assert fit.R < 1e-6 * b.size
+    assert fit.node == truth
+
+
+@pytest.mark.parametrize("sigma", [0.5, 1.0, 2.5])
+def test_staged_fit_reaches_generator_pattern_noiseless(cfg, sigma):
+    """Generator-rendered (continuous tracking and x-offset) noiseless observations: the staged
+    fit with the true sigma must explain them to (near) zero residual, i.e. the hypothesis space
+    contains the generator's integer glyph-position pattern and the search reaches it."""
+    from deblur36.verify.fit import Fitter, fit_staged
+    from deblur36.verify.forward import blur_down
+    paths = [str(font_path(cfg, s)) for s in all_font_specs(cfg) if s.split == "train"]
+    sp = _space(cfg, paths)
+    synth = Synthesizer(cfg, "train", "train")
+    worst = 0.0
+    for i in range(4):
+        p, _ = synth.sample_params(sample_rng(cfg["seed"], "test/noiseless", i))
+        ink, _ = render_ink(p, H, W, SS)
+        b = (p.background - p.contrast * blur_down(ink, sigma, SS)).astype(np.float32)
+        fit = fit_staged(Fitter(sp, b), p.text, sigma)
+        worst = max(worst, fit.R / b.size)
+    assert worst < (0.002 ** 2), worst   # far below the smallest noise variance (0.005^2)

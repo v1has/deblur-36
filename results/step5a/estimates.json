@@ -1,0 +1,11 @@
+{
+  "sigma_net_sha256": "22529c296492f431a8214bf8d8084290d8108d3274466464c76b8899158f3360",
+  "sigma_net": "runs/sigma_net (local CPU-trained, E2 val_id MAE 0.044 px)",
+  "eval_checksums": {
+    "val_id": "7232f2b44650038679b50990b01c0091c2aac059ff9ee6ca69ba645e411d856e",
+    "val_ood": "64bbb15f04352c612e5531f08c8ab4f70aa6fada7793572c6a36a83e660efdd4"
+  },
+  "k_per_cell": 25,
+  "torch": "2.14.0+cpu",
+  "platform": "Windows-11-10.0.26200-SP0"
+}

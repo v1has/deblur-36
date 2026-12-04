@@ -235,6 +235,119 @@ E5 measures failure modes 2 and 3 directly. Results will be reported under two l
 
 At about 200 renders + blurs per image for the global fit, plus about 14 for the per-character GLR, the estimate is **0.2–0.5 s per image on one CPU core**, parallelised over 8 processes. This is an estimate, to be measured in the first implementation step. **Fallback** if it exceeds 1 s per image: prune fonts by a 1-D column-profile correlation before the full search.
 
+*Measured 2026-12-04 (step 5a, single thread):* the design as written above was ≈ 5.6 s per image with the generator's blur. The implementation below brings one staged global fit to ≈ 0.8 s (first image profiled; median and p95 are reported in §4.6.4).
+
+### 4.6 Implementation of the global fit and its validation protocol (step 5a)
+
+Recorded **before** any validation run. This section refines §4.2 step 1; §4.2 step 2 (GLR), Aᵢ and Dᵢ are step 5b and are not implemented yet.
+
+#### 4.6.1 Forward model
+
+- **Exact operator.** m = Ay · ink₄ₓ · Axᵀ, where Ay and Ax are the generator's own 1-D Gaussian (reflect boundary, truncate 4) followed by 4× area downsampling, built by filtering identity matrices with the same SciPy routine. It matches `downsample(gaussian_filter(·))` to < 2·10⁻⁶ (unit test) and costs 0.12 ms against 0.8–3.6 ms. The planned 1× approximation (σ ≤ 1: A median 1.50 at oracle parameters) is **not used anywhere**, because the exact operator is cheaper.
+- **Glyph cache.** The renderer draws one character at a time at integer 4× coordinates, so no kerning or shaping is involved. The cache stores Pillow's `getmask2` rasterisation per (font, size, character, stroke) and replays compositing through Pillow's own `draw_bitmap`, so overlap, clipping and blending keep Pillow's semantics. Unit tests assert **bit-identity** with `render_ink` on 450 generator samples (all three font splits) and on edge cases: every font × stroke {0, 1, 2}, clipping at all four edges, glyph overlap via negative tracking, and fractional and integer offsets. 0.14 ms against 0.55 ms per render.
+- **Hypothesis parameters** (all at the 4× scale):
+  - node = (font file, stroke, integer font size, tracking t, sub-pixel phase φ, per-glyph offsets δᵢ ∈ {−1, 0, +1});
+  - position = (integer dx, integer baseline row);
+  - glyph i is drawn at dx + round(φ + stroke + Σ_{j<i}(advⱼ + 2·stroke + t)) + δᵢ.
+- **Why φ and δ exist (measured during development, val_id indices 0–15).**
+  - The generator rounds each glyph position separately, so what matters is the integer position pattern.
+  - With integer tracking and no phase, A at the *true* font, size and stroke was up to 2.3 at σ = 0.5, 1.8 at σ = 1 and 1.5 at σ = 2.5. A 0.25-step grid on both t and φ still left A = 2.8 on one image.
+  - With exact t and φ, A equalled the oracle value on all 16. The (t, φ) grid plus δ ∈ {−1, 0, 1} reaches every pattern the generator can produce.
+  - δ only models the renderer's own ±0.25 px (1×) rounding and is shared by every method. A unit test checks completeness: noiseless generator-rendered images (continuous parameters) are fitted to R/N < 4·10⁻⁶; measured ≈ 10⁻¹⁶.
+- **Contrast** in closed form with a < 0 (dark on light, §1.1).
+- **Search bounds** are the generator's ranges from `configs/mvp.yaml`: cap height 18–22 px with the shrink-to-fit rule (mapped to the reachable integer font sizes for the hypothesised string), tracking 0–2 px, baseline jitter ±2 px and margins. The x-position bounds are widened by 1 px and the baseline bounds by 0.5 px; sizes and tracking are not widened. Every search method uses identical bounds, so regret between methods is search error only.
+
+#### 4.6.2 Search methods
+
+- **Staged (operational):**
+  1. **Coarse grid:** every library font × stroke {0, 1, 2} × tracking {0, 1, 2} px at 1× × 3 sizes spanning the reachable range.
+  2. **Approximate position scan** on a 1-px grid. Cross terms ⟨m, b⟩ and Σm are exact (FFT correlation). ‖m‖² is taken as shift-invariant within the scan, which is only wrong where reflect boundaries matter. Nodes are ranked by this approximate score.
+  3. **Top-K nodes (K = 3).** Each is scored exactly: exact residual on the 0.25-px grid within ±2 px of the 2 best scan positions.
+  4. **Hill-climb** with exact scoring, using tracking steps of ±0.25 and ±1 px at the 4× scale, and **ridge moves**: size ±1 or stroke ±1, with tracking re-solved so that the first-to-last glyph-centre span is unchanged.
+     - Size and tracking trade off along a ridge, since bigger glyphs with tighter spacing give the same width.
+     - Measured in development: one-coordinate moves stalled on it, for example at size 104 / tracking 4.25 instead of 101 / 6.25.
+  5. **Final glyph-position stage** (shared with the grid-search reference): tracking in 0.25-px steps and phase in quarter steps (both 4× scale), per-glyph offsets and ridge moves. Each ridge candidate is polished before it is compared, so a move is not rejected for carrying offsets tuned to the old size.
+  6. **σ profile** over σ̂·[0.85, 1.15] in 2.5 % steps (13 values; §4.2 used 3), alternated with step 5 while σ changes.
+     - The 3-point profile let stroke or tracking absorb a 3 % σ̂ error (development: A 1.24 against 0.98 at the oracle).
+- **Bounded grid-search reference** (`gridref_sighat`, reference only; called "exhaustive" in earlier drafts):
+  - Every node on a discrete grid within the bounds: all reachable sizes and every integer tracking at the 4× scale (0.25 px at 1×), with exact residuals at every 1-px position.
+  - Then exact 0.25-px refinement (±3 px) around the 3 best positions, and the same final stage (step 5) and σ profile (step 6) as the staged search.
+  - **It is not a guaranteed continuous global optimum.** Tracking and position are gridded, and steps 5–6 are local searches. The staged search can therefore beat it; such images are counted and reported (`ref_worse`).
+  - What it isolates is the staged search's **pruning** of the node grid (coarse ranking, top-K, hill-climb).
+  - Cost is 77–717 s per image on the development laptop, so it is used only on the reference subset.
+
+#### 4.6.3 Inputs: oracle vs practical
+
+The ground-truth rendering parameters, σ and σ_n **never** enter the operational path; they are used only to compute metrics. In step 5a the hypothesised string is the true string: 5a validates the fitting machinery, and 5b fits the recogniser's reading.
+
+| Condition | σ used | Library | Role |
+|---|---|---|---|
+| `oracle_params` | true | true font, true parameters (generator's own placement) | floor: A of a perfect fit |
+| `staged_sigtrue` | true σ (profiled over ×[0.85, 1.15]) | 𝓛_train | isolates search error from σ error |
+| **`staged_sighat`** | **σ̂ from the σ-net** | **𝓛_train** | **operational** |
+| `staged_sighat_Loracle` (OOD only) | σ̂ | 𝓛_train ∪ the set's fonts | closed-world library |
+| `gridref_sighat` | σ̂ | 𝓛_train | bounded grid-search reference for the staged search |
+
+A is reported with the true σ_n (A = R / (N(σ_n² + q²/12)), q = 1/255) and with the operational estimate σ̂_n (skimage `estimate_sigma`).
+
+The σ-net is the local CPU model (`runs/sigma_net`, E2: MAE 0.044 px on Val-ID). Step 5b switches to the Kaggle σ-net used by CRNN-R, and these numbers will be re-measured.
+
+#### 4.6.4 Validation protocol (fixed before running)
+
+- **Data.** Val-ID and Val-OOD only; the test sets are not touched in step 5.
+- **Development images.** Val-ID indices 0–15 (one per cell) were used to develop the search above and lie inside both subsets. **The primary assessment uses the untouched subset, which excludes them**; results with them are secondary. In the untouched subset each Val-ID σ bin holds 4 reference images and each Val-OOD σ bin holds 6.
+- **Subsets.** Fixed, stratified by construction: the first k images of each of the 16 (σ, σ_n) cells in index order.
+  - k = 3 (48 per set, 96 in total) for the grid-reference comparison;
+  - k = 25 (400 per set) for the staged conditions.
+  - No images are added or removed after seeing results.
+- **Metrics,** reported per σ bin as well as pooled:
+  - **Regret** ΔA = A_staged − A_gridref (A as defined in §4.6.3).
+  - **Node recall@K:** whether the grid reference's final node is among the staged search's top-K coarse candidates, at the level of (font, stroke). K ∈ {1, 3, 5, 10}.
+  - **Final-node agreement** between the two searches.
+  - **Regret against the oracle residual.**
+  - **A** at oracle parameters and at the fitted parameters.
+  - **Parameter recovery:** font file, family, stroke and size accuracy; tracking, x-position, baseline and σ errors in px.
+  - **Cost:** latency median and p95; glyph-cache hit rate; speed-up over the grid reference; peak process memory; projected totals at the measured parallelism.
+  - **Fit-cache hit rate** (same image and string across recognisers) needs recogniser outputs and is reported in step 5b. Its cache key includes the search-space key, the σ̂ used and the method parameters.
+- **Acceptance rule for the staged search.**
+  - A **search failure** is regret ΔA > 0.022, which is one standard deviation of A under the noise model (√(2/N), N = 4096).
+  - The staged search is accepted if, on the untouched subset, failures are ≤ 5% of reference images overall and ≤ 1 in every σ bin of each set.
+  - **If it fails:** raise K adaptively (K = 10 for σ̂ ≤ 1.25, the regime where the coarse ranking is least reliable) and re-run once on the same subset. The change and both results are logged in §12.
+  - The re-run tunes on validation data, which is permitted, and the test sets remain untouched.
+- **Rendering engine.** The frozen sets and the hypothesis renderer both use Pillow's BASIC layout, but the first Kaggle CRNN run trained on Raqm-rendered images (§12). Once the Kaggle outputs are available, the same oracle-A and staged-fit metrics are computed on Kaggle's Raqm-rendered `val_id` (same seeds and noise draws, different layout). The report includes the pixel residual between the Raqm and BASIC observations, A under the BASIC forward model, and the regret this causes. This measures how large a "rendering-engine inconsistency" would look to the verifier.
+
+
+#### 4.6.5 Do per-glyph offsets reduce discrimination? (added before any of its results)
+
+The offsets δᵢ ∈ {−1, 0, +1} (4× px) give each glyph a little positional freedom. That freedom could let a **wrong** string fit nearly as well as the right one, which would weaken the measurement test before the GLR is even built.
+
+- **Wrong hypothesis.** One deterministic confusable substitution per image: position `index mod len`, replaced by a fixed confusable class (`CONFUSABLE` in `experiments/fit_check.py`; e.g. B→8, O→0, S→5, I→1, P→R). Fixed before any result. Same length, so the same bound rules apply.
+- **Conditions.** All use σ̂, 𝓛_train, identical bound rules and an identical search budget (the full staged search with the same K, iteration caps and σ profile) for the true and the wrong string:
+  - `staged_sighat` (true string, offsets on)
+  - `staged_sighat_wrong`
+  - `staged_sighat_nodelta`
+  - `staged_sighat_wrong_nodelta`
+- **Subset.** The 800-image staged subset (k = 25 per cell, both sets).
+- **Primary measure.** The gap A(wrong) − A(true) per image, with offsets on and off. Reported per σ bin:
+  - the fraction separated (gap > 0.022);
+  - the fraction where the wrong string fits better (gap < 0);
+  - the fraction separated only without offsets (`lost_by_offsets`) and only with them;
+  - the paired median change in gap (on − off), with a bootstrap 95 % CI.
+- **Interpretation, fixed in advance.**
+  - If offsets shrink the gap materially, the 5b GLR will refit alternatives **without** per-glyph offsets on the substituted glyph, or with the offset shared with its neighbours. Materially means a CI excluding 0 together with `lost_by_offsets` > 2 % in any σ bin.
+  - The offsets still serve the global fit, where their benefit shows up as the change in A_true.
+  - This is a *global-fit* comparison of two full hypotheses, not the per-character GLR of §4.2. It bounds what the GLR can see; it does not replace it.
+
+#### 4.6.6 Execution
+
+- **Cloud execution.** The validation runs on Kaggle CPU (4 cores), not the development laptop. A local run with 8 workers was stopped by the host for low system memory (§12).
+- **Torch-free fitting.** σ̂ and σ̂_n are computed once (`python -m deblur36 fit-estimates`, the only step that loads PyTorch) and serialized to `results/step5a/estimates.csv`. The `.json` sidecar holds the σ-net SHA-256 and the eval checksums. Fitting processes never import torch.
+- **Canonical data.** The kernel regenerates Val-ID and Val-OOD with the BASIC layout and every run verifies their SHA-256 against `configs/eval_checksums.json`, aborting on mismatch. Every row records the implementation hash (source files that determine fit numerics), the eval checksum, the platform and the NumPy version.
+- **Reuse of the 6 grid-reference rows completed locally before the stop.**
+  - They were computed by the same numerics under an earlier implementation hash: the only changes since are the offsets switch, which defaults on, and renames.
+  - Two of them (Val-ID 1 and 3) are recomputed on Kaggle first. All 6 are reused only if both reproduce the same fitted parameters and |ΔA| < 10⁻⁶; otherwise all 6 are recomputed on Kaggle.
+- **Measured and reported:** total wall time, per-task latency, peak memory of the main process and of every worker, parallel efficiency, and the projection of the full workload from these.
+
 ---
 
 ## 5. Abstention methods compared
@@ -415,3 +528,12 @@ Each step ends in a tested, committed and reportable state, so the project can s
 | 2026-12-04 | §8 measured σ-net and CRNN step times; CRNN training moved to Kaggle (3 seeds) | Local runs were 3× slower than projected and ran out of commit memory |
 | 2026-12-04 | §9 notebook regenerates eval sets and verifies checksums instead of downloading them | No release exists yet; regeneration doubles as a reproducibility test |
 | 2026-12-04 | Fonts always use Pillow's BASIC layout engine; eval-set checksums hash LF-normalised metadata; canonical checksums committed in `configs/eval_checksums.json` | Kaggle regeneration did not match. Diagnosed stage by stage: Linux Pillow uses Raqm/HarfBuzz layout (glyph shifts up to 0.25 px) and `to_csv` used the OS line ending. With both fixed, Kaggle (Python 3.13, NumPy 2.1, SciPy 1.16) reproduces the Windows pixels bit-identically. All frozen sets regenerated pixel-identical; only the checksum values changed. The first Kaggle training run (commit 481507e) still used Raqm-rendered training data |
+| 2026-12-04 | §4.6 added: step-5a implementation and validation protocol, recorded before the validation run | Pre-registration of the subsets, metrics and the acceptance rule for the staged search (review request) |
+| 2026-12-04 | Exact blur–downsample as a matrix product (Ay·x·Axᵀ); the planned 1× blur approximation is dropped | The exact operator is faster (0.12 ms vs 0.59 ms) and the approximation failed at σ ≤ 1 (A median 1.50 at oracle parameters) |
+| 2026-12-04 | Glyph cache replaying Pillow's `getmask2` + `draw_bitmap` | 4× faster rendering; bit-identity with `render_ink` is a unit test, not an assumption |
+| 2026-12-04 | Hypothesis gains sub-pixel phase, 0.25-px (4×) tracking and per-glyph offsets δ ∈ {−1, 0, 1}; search gains span-preserving size/stroke moves; σ profile refined from 3 to 13 points | Measured on Val-ID indices 0–15 during development (§4.6.1–2): integer tracking without phase gave A up to 2.3 at the *true* font and size; one-coordinate moves stalled on the size–tracking ridge; a 3-point σ profile let stroke absorb a 3 % σ̂ error. These 16 images are reported separately |
+| 2026-12-04 | §4.5 cost: staged global fit measured at ≈ 2.6 s/image median on one thread (smoke run, 16 images), not 0.2–0.5 s | The 1 s fallback trigger is exceeded. Projected full GLR workload (≈ 26 k fits, 8 processes) ≈ 2.5 h, which is feasible, so the validation-only fallback is not invoked. Final numbers in runs/fit_check/report.md |
+| 2026-12-04 | Local 8-worker validation run stopped by the host for low system memory (6 of 2,896 tasks done); validation moved to Kaggle CPU; σ̂/σ̂_n estimation separated and serialized so fitting never loads PyTorch (main process 198 MB instead of ≈ 1.1 GB); rows carry implementation hash, eval checksum and platform | §4.6.6. No results had been seen; subsets and rules unchanged |
+| 2026-12-04 | "Exhaustive" reference renamed **bounded grid-search reference** (`gridref_sighat`) | It is exhaustive only over a discrete grid with local refinement, not a guaranteed continuous global optimum (§4.6.2) |
+| 2026-12-04 | §4.6.5 added: per-glyph offset discrimination test (true vs confusable-substituted string, offsets on/off), pre-registered before any of its results | Review request: offsets might let wrong hypotheses fit as well as correct ones |
+| 2026-12-04 | Primary step-5a assessment on the untouched subset (excluding the 16 development images); acceptance rule applied there | Review request |
