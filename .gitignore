@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Data and artefacts (regenerated from seeds; never committed)
+data/synthetic/
+data/external/
+runs/
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+
+# Secrets
+.env
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
