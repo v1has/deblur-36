@@ -92,3 +92,32 @@ def test_batch_stream_is_independent_of_worker_count(cfg):
     b = [b["blurred"] for b in loader(ds, 2)]
     assert len(a) == len(b) == 4
     assert all(torch.equal(x, y) for x, y in zip(a, b))
+
+
+def test_fonts_use_basic_layout_on_every_platform(cfg):
+    # Raqm (default on Linux wheels) shifts glyphs by sub-pixel amounts: data must not depend on it.
+    from PIL import ImageFont
+    from deblur36.fonts import load_font
+    from deblur36.data.synth import Synthesizer
+    font_path = Synthesizer(cfg, "train", "train").paths[0]
+    assert load_font(font_path, 40).layout_engine == ImageFont.Layout.BASIC
+
+
+def test_checksum_ignores_platform_line_endings(monkeypatch):
+    import os
+    import numpy as np
+    import pandas as pd
+    from deblur36.data.evalsets import checksum
+    a = np.zeros((2, 4, 4), np.uint8)
+    meta = pd.DataFrame({"text": ["AB", "8B"], "sigma": [1.0, 2.0]})
+    monkeypatch.setattr(os, "linesep", "\r\n")
+    crlf = checksum(a, a, meta)
+    monkeypatch.setattr(os, "linesep", "\n")
+    assert checksum(a, a, meta) == crlf
+
+
+def test_committed_checksums_cover_every_eval_set(cfg):
+    import json
+    from deblur36.config import resolve
+    committed = json.loads(resolve("configs/eval_checksums.json").read_text())
+    assert set(committed) == set(cfg["eval_sets"])

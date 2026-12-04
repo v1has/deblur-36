@@ -71,7 +71,9 @@ def verify_fonts(cfg: dict) -> None:
 
 @lru_cache(maxsize=4096)
 def load_font(path: str, size: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(path, size)
+    # BASIC layout on every platform: Linux Pillow wheels use Raqm/HarfBuzz when available, which
+    # shifts glyphs by sub-pixel amounts and made Kaggle-generated data differ from Windows.
+    return ImageFont.truetype(path, size, layout_engine=ImageFont.Layout.BASIC)
 
 
 @lru_cache(maxsize=256)

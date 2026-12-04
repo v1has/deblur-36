@@ -39,7 +39,8 @@ def checksum(sharp: np.ndarray, blurred: np.ndarray, meta: pd.DataFrame) -> str:
     h = hashlib.sha256()
     h.update(sharp.tobytes())
     h.update(blurred.tobytes())
-    h.update(meta.to_csv(index=False, float_format="%.6f").encode())
+    # Fixed LF line endings: pandas otherwise uses os.linesep, so Windows and Linux disagreed.
+    h.update(meta.to_csv(index=False, float_format="%.6f", lineterminator="\n").encode())
     return h.hexdigest()
 
 
@@ -63,4 +64,5 @@ def save_eval_set(cfg: dict, name: str, sharp, blurred, meta) -> str:
 def load_eval_set(cfg: dict, name: str) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
     out = eval_dir(cfg)
     z = np.load(out / f"{name}.npz")
-    return z["sharp"], z["blurred"], pd.read_csv(out / f"{name}.csv", keep_default_na=False)
+    return z["sharp"], z["blurred"], pd.read_csv(out / f"{name}.csv", keep_default_na=False,
+                                                         dtype={"text": str})
