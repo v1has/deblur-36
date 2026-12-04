@@ -13,6 +13,7 @@ dependencies = [
     "numpy>=2,<3",
     "scipy>=1.13",
     "scikit-image>=0.24",
+    "PyWavelets>=1.6",       # skimage noise estimator
     "scikit-learn>=1.5",
     "pillow==12.3.0",        # pinned: glyph rasterisation must be identical across machines
     "torch>=2.2",            # range, so Colab/Kaggle keep their CUDA builds

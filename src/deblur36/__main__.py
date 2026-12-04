@@ -54,6 +54,12 @@ def cmd_samples(cfg, args):
     print(f"wrote {out}")
 
 
+def cmd_eval_restoration(cfg, args):
+    from .experiments.restoration import run
+    summary = run(cfg, args.set, args.limit)
+    print(summary.to_string())
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="deblur36")
     ap.add_argument("--config", default=None, help="path to YAML config (default configs/mvp.yaml)")
@@ -63,10 +69,13 @@ def main(argv=None):
     p.add_argument("--sets", nargs="*", help="subset of eval-set names (default: all)")
     p = sub.add_parser("samples", help="render a figure of example samples")
     p.add_argument("--out", default="docs/figures/samples.png")
+    p = sub.add_parser("eval-restoration", help="step 2: oracle-sigma restoration quality per lambda rule")
+    p.add_argument("--set", default="pilot")
+    p.add_argument("--limit", type=int, default=None)
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
     {"fetch-fonts": cmd_fetch_fonts, "make-eval-sets": cmd_make_eval_sets,
-     "samples": cmd_samples}[args.stage](cfg, args)
+     "samples": cmd_samples, "eval-restoration": cmd_eval_restoration}[args.stage](cfg, args)
 
 
 if __name__ == "__main__":
