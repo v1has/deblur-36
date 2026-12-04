@@ -29,3 +29,5 @@ Thumbs.db
 kaggle.json
 *.json.key
 credentials*
+data/fonts/
+data/eval/

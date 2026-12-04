@@ -1,0 +1,48 @@
+# DeBlur-36 MVP configuration. Every number that affects data or results lives here.
+# See docs/experiment-design.md for the rationale behind each value.
+seed: 20261204
+alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+paths:
+  fonts_config: configs/fonts.yaml
+  fonts_dir: data/fonts
+  eval_dir: data/eval
+  runs_dir: runs
+
+image:
+  height: 32
+  width: 128
+  supersample: 4            # render and blur at 4x, then area-downsample
+
+render:
+  length: [4, 7]            # inclusive
+  cap_height_px: [18, 22]   # at 1x
+  tracking_px: [0.0, 2.0]   # extra inter-character spacing at 1x
+  baseline_jitter_px: 2.0
+  margin_px: 2.0
+  stroke_4x: [0, 1, 2]      # Pillow stroke_width at 4x (0-0.5 px at 1x)
+  background: [0.60, 0.95]
+  text_contrast: [0.35, 0.80]   # text intensity = background - contrast
+
+degrade:
+  truncate: 4.0             # Gaussian kernel support in standard deviations
+  train_sigma: [0.3, 4.5]   # px at 1x, uniform
+  train_noise: [0.005, 0.03]
+  test_sigmas: [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0]
+  test_noises: [0.01, 0.02]
+
+splits:
+  string_buckets:           # sha256(string) mod 10
+    train: [0, 1, 2, 3, 4, 5, 6, 7]
+    val: [8]
+    test: [9]
+
+# Frozen evaluation sets (experiment-design.md section 1.5).
+eval_sets:
+  val_id:        {fonts: train, strings: val,  blur: gaussian, n: 4000}
+  val_ood:       {fonts: val,   strings: val,  blur: gaussian, n: 4000}
+  test_id:       {fonts: train, strings: test, blur: gaussian, n: 4000}
+  test_ood:      {fonts: test,  strings: test, blur: gaussian, n: 4000}
+  test_conf:     {fonts: train, strings: test, blur: gaussian, n: 2000, alphabet: "B8OQ0DPRS5Z2G6I1"}
+  test_mismatch: {fonts: train, strings: test, blur: disk,     n: 2000}
+  pilot:         {fonts: train, strings: val,  blur: gaussian, n: 1600}   # E0 only; never used for reported results

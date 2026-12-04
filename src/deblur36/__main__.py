@@ -1,0 +1,73 @@
+"""Command-line entry point: python -m deblur36 <stage> [--config configs/mvp.yaml]."""
+
+from __future__ import annotations
+
+import argparse
+
+from .config import load_config, resolve
+
+
+def cmd_fetch_fonts(cfg, args):
+    from .fonts import fetch_fonts
+    fetch_fonts(cfg)
+
+
+def cmd_make_eval_sets(cfg, args):
+    from .data.evalsets import build_eval_set, eval_dir, save_eval_set
+    from .fonts import verify_fonts
+    from .utils.repro import write_manifest
+    verify_fonts(cfg)
+    names = args.sets or list(cfg["eval_sets"])
+    digests = {}
+    for name in names:
+        digests[name] = save_eval_set(cfg, name, *build_eval_set(cfg, name))
+        print(f"{name}: sha256 {digests[name]}")
+    write_manifest(eval_dir(cfg) / "manifest.json", cfg, eval_sets=digests)
+
+
+def cmd_samples(cfg, args):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from .data.splits import sample_rng
+    from .data.synth import Synthesizer
+    from .fonts import verify_fonts
+    verify_fonts(cfg)
+    synth = Synthesizer(cfg, "train", "train")
+    sigmas = [0.0, 1.0, 2.0, 3.0, 4.0]
+    n = 4
+    fig, axes = plt.subplots(n, len(sigmas), figsize=(2.4 * len(sigmas), 0.85 * n))
+    for i in range(n):
+        for j, sigma in enumerate(sigmas):
+            s = synth.generate(sample_rng(cfg["seed"], "figure/samples", i), sigma, 0.01)
+            ax = axes[i, j]
+            ax.imshow(s.sharp if sigma == 0 else s.blurred, cmap="gray", vmin=0, vmax=255)
+            ax.set_xticks([]); ax.set_yticks([])
+            if i == 0:
+                ax.set_title("sharp" if sigma == 0 else f"σ = {sigma:g} px", fontsize=9)
+            if j == 0:
+                ax.set_ylabel(s.text, fontsize=8, rotation=0, ha="right", va="center")
+    fig.tight_layout()
+    out = resolve(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=150)
+    print(f"wrote {out}")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="deblur36")
+    ap.add_argument("--config", default=None, help="path to YAML config (default configs/mvp.yaml)")
+    sub = ap.add_subparsers(dest="stage", required=True)
+    sub.add_parser("fetch-fonts", help="download and verify the pinned fonts")
+    p = sub.add_parser("make-eval-sets", help="generate the frozen evaluation sets")
+    p.add_argument("--sets", nargs="*", help="subset of eval-set names (default: all)")
+    p = sub.add_parser("samples", help="render a figure of example samples")
+    p.add_argument("--out", default="docs/figures/samples.png")
+    args = ap.parse_args(argv)
+    cfg = load_config(args.config)
+    {"fetch-fonts": cmd_fetch_fonts, "make-eval-sets": cmd_make_eval_sets,
+     "samples": cmd_samples}[args.stage](cfg, args)
+
+
+if __name__ == "__main__":
+    main()

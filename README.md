@@ -21,6 +21,14 @@ and uses it twice:
 1. **To restore.** Estimate θ, then invert with classical, well-understood operators (Wiener, Richardson–Lucy).
 2. **To verify.** Check each candidate reading against the measurement: render the competing characters, blur them with $K_{\hat\theta}$, and test whether the observation can tell them apart.
 
+## Data
+
+Strings over the 36-class alphabet are rendered at 4× resolution in openly licensed fonts. The renders are blurred in the continuous domain, downsampled to 32 × 128, and degraded with sensor noise and 8-bit quantisation. Every nuisance parameter is recorded: font, weight, stroke, scale, position, spacing, contrast, σ and noise.
+
+![Synthetic samples across blur levels](docs/figures/samples.png)
+
+Training, validation and test fonts are disjoint, as are the strings in each split (assigned by hash). Each sample is generated from its own seeded random stream, so every image can be regenerated bit-for-bit.
+
 ## Planned MVP pipeline
 
 ```mermaid
@@ -66,17 +74,33 @@ DeBlur-36's intended contribution is a **controlled, reproducible study**. It co
 ## Roadmap
 
 - [x] Stage 1: literature review, dataset audit, architecture critique
-- [ ] Synthetic 36-class text generator with leakage-safe splits
-- [ ] Gaussian degradation (noise + quantisation, no inverse crime)
+- [x] Pre-registered experiment design ([`docs/experiment-design.md`](docs/experiment-design.md))
+- [x] Synthetic 36-class text generator with leakage-safe splits (fonts and strings)
+- [x] Gaussian / disk degradation with noise and 8-bit quantisation, tested against the inverse crime
+- [ ] E0 pilot: confirm the σ range, then freeze the evaluation sets
 - [ ] σ-estimation CNN; Wiener and Richardson–Lucy restoration
 - [ ] CRNN-CTC recogniser; Tesseract baseline
 - [ ] Measurement-support diagnostics and calibrated accept/abstain controller
 - [ ] Experiments E1–E5; results and failure cases
 - [ ] Stretch: motion/defocus blur, HDC2021 real-data evaluation, local-attention ablation, optional TypeSafe Jev backend
 
+## Quickstart
+
+```bash
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scriptsctivate
+pip install -e ".[dev]"
+python -m deblur36 fetch-fonts         # pinned OFL fonts, SHA-256 verified
+python -m deblur36 make-eval-sets      # frozen evaluation sets (~100 s, ~95 MB)
+python -m deblur36 samples             # docs/figures/samples.png
+pytest
+```
+
 ## Repository layout
 
 ```
+configs/                 mvp.yaml (all parameters and seeds), fonts.yaml (pinned font set)
+src/deblur36/            package: data generation, restoration, CLI
+tests/                   determinism, leakage, blur physics, inverse-crime checks
 docs/
   literature-review.md   prior art, with sources and verification status
   architecture.md        critique, hypothesis, MVP design, experiments, risks
@@ -84,7 +108,6 @@ docs/
   experiment-design.md   pre-registered hypotheses, models, data generation, compute plan
 ```
 
-Source code, configs and tests will be added as each component is built and tested.
 
 ## Principles
 
