@@ -138,3 +138,25 @@ def test_staged_fit_reaches_generator_pattern_noiseless(cfg, sigma):
         fit = fit_staged(Fitter(sp, b), p.text, sigma)
         worst = max(worst, fit.R / b.size)
     assert worst < (0.002 ** 2), worst   # far below the smallest noise variance (0.005^2)
+
+
+
+def test_refine_position_recentres_infeasible_start(cfg):
+    """A start inherited from another node can lie outside this node's bounds by more than the
+    radius (val_id 63/366/387 crashed on this): the search re-centres on the nearest feasible
+    position. A feasible start keeps the plain clipped-window search."""
+    from deblur36.verify.fit import Fitter, Node
+    path = str(font_path(cfg, all_font_specs(cfg)[0]))
+    b = np.random.default_rng(1).uniform(0.4, 0.9, (H, W)).astype(np.float32)
+    f = Fitter(_space(cfg, [path]), b)
+    node = Node(path, 1, 100, 2.0)
+    dx_lo, dx_hi, by_lo, by_hi = f._bounds("AB12", node)
+    for dx, by in [(dx_hi + 50, by_hi + 50), (dx_lo - 50, by_lo - 50), (dx_hi + 50, (by_lo + by_hi) // 2)]:
+        R, dx2, by2, _, _ = f.refine_position("AB12", node, 1.5, dx, by, 2)
+        assert dx_lo <= dx2 <= dx_hi and by_lo <= by2 <= by_hi and np.isfinite(R)
+        assert abs(dx2 - min(max(dx, dx_lo), dx_hi)) <= 2 and abs(by2 - min(max(by, by_lo), by_hi)) <= 2
+    dx, by = dx_lo + 1, by_hi                                   # partly feasible window: clipped only
+    dxs, bys = np.arange(dx_lo, dx + 3), np.arange(by - 2, by_hi + 1)
+    Rg, _, _ = f._exact_positions("AB12", node, 1.5, dxs, bys)
+    i, j = np.unravel_index(np.argmin(Rg), Rg.shape)
+    assert f.refine_position("AB12", node, 1.5, dx, by, 2)[:3] == (float(Rg[i, j]), int(dxs[j]), int(bys[i]))

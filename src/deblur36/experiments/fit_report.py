@@ -48,10 +48,19 @@ def untouched(d: pd.DataFrame) -> pd.DataFrame:
 
 
 # ----- staged vs bounded grid reference ------------------------------------------------------
-def vs_gridref(d: pd.DataFrame):
+def vs_gridref(d: pd.DataFrame, errors: pd.DataFrame | None = None):
+    """Staged vs reference on the reference images. An errored staged fit counts as a failure
+    (regret +inf); an image whose reference fit errored cannot be judged and is listed separately."""
     ref = d[d.cond == "gridref_sighat"].set_index(["set", "index"])
     st = d[d.cond == "staged_sighat"].set_index(["set", "index"])
     j = st.join(ref, how="inner", rsuffix="_ref")
+    if errors is not None and len(errors):
+        e = errors[errors.cond == "staged_sighat"].set_index(["set", "index"])
+        e = e[e.index.isin(ref.index)]
+        if len(e):
+            filler = ref.loc[e.index].add_suffix("_ref").assign(A=np.inf, seconds=np.nan, ranking="[]",
+                                                                fit_font="", fit_stroke=-1, fit_size=-1)
+            j = pd.concat([j, filler])
     if not len(j):
         return pd.DataFrame(), j
     j["regret"] = j["A"] - j["A_ref"]
@@ -217,10 +226,17 @@ def report(cfg: dict, out: str = "fit_check") -> str:
     d = pd.read_csv(out_dir / "rows.csv", keep_default_na=False, na_values=[""],
                     dtype={"text": str, "hyp_text": str, "fit_deltas": str})
     d["reused"] = d.get("reused", 0)
+    ep = out_dir / "errors.csv"
+    errors = pd.read_csv(ep, keep_default_na=False, na_values=[""]) if ep.exists() else pd.DataFrame()
+    if len(errors):
+        errors = errors.drop_duplicates(["set", "index", "cond"], keep="last")
+        errors = errors[~errors.set_index(["set", "index", "cond"]).index.isin(
+            d.set_index(["set", "index", "cond"]).index)]               # later retried successfully
     manifest = json.loads((out_dir / "manifest.json").read_text()) if (out_dir / "manifest.json").exists() else {}
     u = untouched(d)
-    tab_u, j_u = vs_gridref(u)
-    tab_a, _ = vs_gridref(d)
+    eu = untouched(errors) if len(errors) else errors
+    tab_u, j_u = vs_gridref(u, eu)
+    tab_a, _ = vs_gridref(d, errors)
     acc = acceptance(j_u)
     disc_tab, disc = discrimination(u)
     rc = recheck(out_dir, d)
@@ -235,6 +251,9 @@ def report(cfg: dict, out: str = "fit_check") -> str:
          f"worst worker {d.worker_peak_mb.max():.0f} MB.",
          "- A uses the true noise s.d. (incl. 8-bit quantisation); A_hat the estimated one. "
          f"Failure threshold for regret: dA > {FAIL}.", ""]
+    P += ["## Task errors", "", "Errored tasks are listed, never dropped; an errored staged fit on a reference "
+          "image counts as a search failure.", "",
+          _md(errors.groupby(["set", "cond"]).size().rename("n").reset_index()) if len(errors) else "None.", ""]
     if rc is not None:
         P += ["## Cross-platform recheck of reused rows", "", _md(rc), ""]
     P += ["## Primary: staged search vs bounded grid-search reference (untouched subset)", "",
@@ -255,5 +274,5 @@ def report(cfg: dict, out: str = "fit_check") -> str:
     text = "\n".join(P)
     (out_dir / "report.md").write_text(text, encoding="utf-8")
     if len(j_u):
-        vs_gridref(d)[1].to_csv(out_dir / "staged_vs_gridref.csv", index=False)
+        vs_gridref(d, errors)[1].to_csv(out_dir / "staged_vs_gridref.csv", index=False)
     return text

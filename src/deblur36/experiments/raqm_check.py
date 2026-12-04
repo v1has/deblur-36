@@ -19,10 +19,12 @@ def pixel_discrepancy(cfg: dict, raqm_eval_dir: str, set_name: str = "val_id") -
     s0, b0, m0 = load_eval_set(cfg, set_name)
     rcfg = {**cfg, "paths": {**cfg["paths"], "eval_dir": raqm_eval_dir}}
     s1, b1, m1 = load_eval_set(rcfg, set_name)
-    same_meta = ["text", "font_file", "cap_height", "tracking", "x_offset", "baseline_jitter", "stroke",
-                 "background", "contrast", "sigma", "noise"]
+    # Same random draws; the layout engine changes text widths, hence the shrink-to-fit cap height
+    # and the x-offset range. Those two may differ; everything else must be identical.
+    same_meta = ["text", "font_file", "tracking", "baseline_jitter", "stroke", "background", "contrast",
+                 "sigma", "noise"]
     if not m0[same_meta].equals(m1[same_meta]):
-        raise ValueError("Raqm and BASIC sets differ in sampled parameters; not a paired comparison")
+        raise ValueError("Raqm and BASIC sets differ in random draws; not a paired comparison")
     rows = []
     for i in range(len(m0)):
         db = (b1[i].astype(np.float64) - b0[i]) / 255.0
@@ -35,7 +37,9 @@ def pixel_discrepancy(cfg: dict, raqm_eval_dir: str, set_name: str = "val_id") -
                      "blurred_rms_over_noise": float(np.sqrt((db ** 2).mean() / n2)),
                      # expected excess A if the BASIC model were fitted perfectly to a Raqm image:
                      "excess_A": float((db ** 2).mean() / n2),
-                     "boxes_identical": m0.char_boxes[i] == m1.char_boxes[i]})
+                     "boxes_identical": m0.char_boxes[i] == m1.char_boxes[i],
+                     "d_cap_height": float(m1.cap_height[i] - m0.cap_height[i]),
+                     "d_x_offset": float(m1.x_offset[i] - m0.x_offset[i])})
     return pd.DataFrame(rows)
 
 

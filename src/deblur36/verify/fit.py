@@ -245,12 +245,24 @@ class Fitter:
         return hit
 
     def refine_position(self, text, node, sigma, dx, by, radius):
-        """Exact search over the (2r+1)^2 integer positions around (dx, by)."""
-        dxs = np.arange(dx - radius, dx + radius + 1)
-        bys = np.arange(by - radius, by + radius + 1)
+        """Exact search over the (2r+1)^2 integer positions around (dx, by), within the node's bounds.
+
+        A start carried over from another node (ridge moves, size/stroke changes) can lie so far
+        outside this node's bounds that no position within `radius` is feasible; the window is then
+        re-centred on the nearest feasible position. Where any position was feasible the search is
+        unchanged."""
         _, _, _, (dx_lo, dx_hi, by_lo, by_hi) = self._node_canvas(text, node)
-        dxs = dxs[(dxs >= dx_lo) & (dxs <= dx_hi)]
-        bys = bys[(bys >= by_lo) & (bys <= by_hi)]
+
+        def axis(c, lo, hi):
+            v = np.arange(c - radius, c + radius + 1)
+            v = v[(v >= lo) & (v <= hi)]
+            if not len(v):
+                c = min(max(c, lo), hi)
+                v = np.arange(c - radius, c + radius + 1)
+                v = v[(v >= lo) & (v <= hi)]
+            return v
+
+        dxs, bys = axis(dx, dx_lo, dx_hi), axis(by, by_lo, by_hi)
         R, a, c = self._exact_positions(text, node, sigma, dxs, bys)
         i, j = np.unravel_index(np.argmin(R), R.shape)
         return float(R[i, j]), int(dxs[j]), int(bys[i]), float(a[i, j]), float(c[i, j])

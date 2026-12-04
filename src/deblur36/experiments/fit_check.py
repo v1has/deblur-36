@@ -149,6 +149,18 @@ def _truth(r, paths: dict, ss: int, H: int) -> dict:
 
 
 def _task(task: tuple) -> dict:
+    """One fit. An exception is returned as an error record (written to errors.csv), never dropped:
+    the report counts errors, and an errored staged fit counts as a search failure."""
+    try:
+        return _fit_task(task)
+    except Exception as e:  # noqa: BLE001
+        set_name, i, cond, sigma_hat, noise_hat, library, eval_sha = task
+        return {"set": set_name, "index": int(i), "cond": cond, "sigma_hat": sigma_hat,
+                "noise_hat": noise_hat, "error": f"{type(e).__name__}: {e}", "impl": _W["impl"],
+                "eval_sha": eval_sha, "platform": platform.system(), "reused": 0}
+
+
+def _fit_task(task: tuple) -> dict:
     from ..data.render import RenderParams, render_ink
     from ..verify.fit import Fitter, SearchSpace, fit_gridref, fit_staged, profile_contrast
     from ..verify.forward import blur_down
@@ -226,12 +238,14 @@ def build_tasks(cfg: dict, sets, k_ref: int, k_staged: int, estimates: pd.DataFr
 def run(cfg: dict, sets=("val_id", "val_ood"), k_ref: int = 3, k_staged: int = 25,
         workers: int | None = None, out: str = "fit_check", estimates: str | None = None,
         conds: list[str] | None = None, reuse: str | None = None,
-        only: list[tuple] | None = None) -> Path:
+        only: list[tuple] | None = None, noncanonical_eval_dir: str | None = None) -> Path:
     """Fit all tasks not yet in runs/<out>/rows.csv.
 
     reuse: rows from an earlier run, copied in (reused=1) only if their implementation hash and
            eval checksum equal the current ones.
     only:  restrict to these (set, index, cond) keys (used for cross-platform rechecks).
+    noncanonical_eval_dir: fit eval sets from this directory WITHOUT the canonical-checksum check
+           (only for the Raqm-vs-BASIC analysis); their checksums are still recorded per row.
     """
     import multiprocessing as mp
 
@@ -244,7 +258,11 @@ def run(cfg: dict, sets=("val_id", "val_ood"), k_ref: int = 3, k_staged: int = 2
     out_dir = resolve(cfg["paths"]["runs_dir"]) / out
     out_dir.mkdir(parents=True, exist_ok=True)
     rows_path = out_dir / "rows.csv"
-    sums = {s: verify_canonical(cfg, s) for s in sets}
+    if noncanonical_eval_dir:
+        cfg = {**cfg, "paths": {**cfg["paths"], "eval_dir": noncanonical_eval_dir}}
+        sums = {s: "NONCANONICAL:" + checksum(*load_eval_set(cfg, s)) for s in sets}
+    else:
+        sums = {s: verify_canonical(cfg, s) for s in sets}
     est = pd.read_csv(estimates or REPO_ROOT / "results/step5a/estimates.csv")
     impl = impl_hash()
     if reuse and not rows_path.exists():
@@ -271,6 +289,11 @@ def run(cfg: dict, sets=("val_id", "val_ood"), k_ref: int = 3, k_staged: int = 2
     with mp.get_context("spawn").Pool(workers, initializer=_init, initargs=(cfg,)) as pool, \
             open(rows_path, "a", newline="", encoding="utf-8") as fh:
         for k, row in enumerate(pool.imap_unordered(_task, tasks, chunksize=1), 1):
+            if row.get("error"):
+                err = out_dir / "errors.csv"
+                pd.DataFrame([row]).to_csv(err, mode="a", header=not err.exists(), index=False)
+                print(f"  ERROR {row['set']} {row['index']} {row['cond']}: {row['error']}", flush=True)
+                continue
             df = pd.DataFrame([row])
             cols = cols or list(df.columns)
             df.reindex(columns=cols).to_csv(fh, header=header, index=False)
